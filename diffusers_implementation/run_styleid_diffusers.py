@@ -66,10 +66,11 @@ class style_transfer_module():
         
     def get_text_condition(self, text):
         if text is None:
-            uncond_input = tokenizer(
-                [""], padding="max_length", max_length=tokenizer.model_max_length, return_tensors="pt"
+            device = self.text_encoder.device
+            uncond_input = self.tokenizer(
+                [""], padding="max_length", max_length=self.tokenizer.model_max_length, return_tensors="pt"
             )
-            uncond_embeddings = text_encoder(uncond_input.input_ids.to(device))[0].to(device)
+            uncond_embeddings = self.text_encoder(uncond_input.input_ids.to(device))[0].to(device)
             return {'encoder_hidden_states': uncond_embeddings}
         
         text_embeddings, uncond_embeddings = get_text_embedding(text, self.text_encoder, self.tokenizer)
@@ -83,7 +84,7 @@ class style_transfer_module():
         pred_images = []
         pred_latents = []
         
-        decode_kwargs = {'vae': vae}
+        decode_kwargs = {'vae': self.vae}
         
         # Reverse diffusion process
         for t in tqdm(self.scheduler.timesteps):
@@ -98,7 +99,7 @@ class style_transfer_module():
                     bs = denoise_kwargs['encoder_hidden_states'].shape[0]
                     input = torch.cat([input] * bs)
                 
-                noisy_residual = unet_wrapper.unet(input, t.to(input.device), **denoise_kwargs).sample
+                noisy_residual = self.unet(input, t.to(input.device), **denoise_kwargs).sample
                     
                 # For text condition on stable diffusion
                 if noisy_residual.shape[0] == 2:
@@ -107,8 +108,8 @@ class style_transfer_module():
                     noisy_residual = noise_pred_uncond + guidance_scale * (noise_pred_text - noise_pred_uncond)
                     input, _ = input.chunk(2)
 
-                prev_noisy_sample = scheduler.step(noisy_residual, t, input).prev_sample                # coef * P_t(e_t(x_t)) + D_t(e_t(x_t))
-                pred_original_sample = scheduler.step(noisy_residual, t, input).pred_original_sample    # D_t(e_t(x_t))
+                prev_noisy_sample = self.scheduler.step(noisy_residual, t, input).prev_sample                # coef * P_t(e_t(x_t)) + D_t(e_t(x_t))
+                pred_original_sample = self.scheduler.step(noisy_residual, t, input).pred_original_sample    # D_t(e_t(x_t))
                 
                 input = prev_noisy_sample
                 
@@ -124,7 +125,7 @@ class style_transfer_module():
         pred_images = []
         pred_latents = []
         
-        decode_kwargs = {'vae': vae}
+        decode_kwargs = {'vae': self.vae}
 
         # Reversed timesteps <<<<<<<<<<<<<<<<<<<<
         timesteps = reversed(self.scheduler.timesteps)
